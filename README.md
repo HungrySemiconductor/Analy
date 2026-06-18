@@ -1,3 +1,4 @@
+`tags` : `QoderWork 全球高校AI Hackathon：Skills创意线上赛`
 # Analy — 多Agent协作AI数据分析平台
 
 > 告别"数据脏活"：组建你的 AI 数据梦之队，一键生成专业分析报告
