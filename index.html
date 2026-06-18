@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analy · 多Agent协作AI数据分析平台</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; }
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+        .pulse-ring { animation: pulseRing 2s cubic-bezier(.4,0,.6,1) infinite; }
+        @keyframes pulseRing { 0%,100%{box-shadow:0 0 0 0 var(--rc,rgba(99,102,241,.5));} 50%{box-shadow:0 0 0 6px var(--rc,rgba(99,102,241,0));} }
+        .fade-in { animation: fadeIn .35s ease-out; }
+        @keyframes fadeIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
+        .slide-up { animation: slideUp .4s ease-out; }
+        @keyframes slideUp { from{opacity:0;transform:translateY(16px)} to{opacity:1;transform:translateY(0)} }
+        .btn-primary { background:#4f46e5;color:#fff;border:none;border-radius:8px;padding:10px 20px;font-size:14px;font-weight:500;cursor:pointer;transition:all .2s; }
+        .btn-primary:hover { background:#6366f1; }
+        .btn-primary:disabled { background:#334155;color:#64748b;cursor:not-allowed; }
+        .input-field { background:#1e293b;border:1px solid #475569;border-radius:8px;padding:10px 12px;color:#e2e8f0;font-size:14px;width:100%;outline:none;transition:border .2s; }
+        .input-field:focus { border-color:#6366f1;box-shadow:0 0 0 2px rgba(99,102,241,.2); }
+        .tab-active { background:#4f46e5;color:#fff; }
+        .tab-inactive { color:#94a3b8; }
+        .tab-inactive:hover { background:rgba(51,65,85,.5);color:#e2e8f0; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-200 h-screen overflow-hidden">
+<div id="app" class="h-full flex flex-col"></div>
+
+<script>
+/* ═══════════════ CONSTANTS ═══════════════ */
+const STEPS=[{id:1,name:'创建项目',icon:'📋'},{id:2,name:'导入数据',icon:'📥'},{id:3,name:'数据探索',icon:'🔍'},{id:4,name:'分析目标',icon:'🎯'},{id:5,name:'生成图表',icon:'📊'},{id:6,name:'审核导出',icon:'✅'}];
+const AGENTS=[
+    {id:'commander',name:'指挥官Agent',role:'项目经理',icon:'🎖️',color:'#818cf8'},
+    {id:'parser',name:'解析与清洗Agent',role:'数据清洁工',icon:'🧹',color:'#34d399'},
+    {id:'analyst',name:'数据分析Agent',role:'数据分析师',icon:'📈',color:'#fbbf24'},
+    {id:'designer',name:'可视化设计Agent',role:'UI/图表设计师',icon:'🎨',color:'#f472b6'},
+    {id:'coder',name:'代码生成Agent',role:'前端开发+测试',icon:'💻',color:'#60a5fa'},
+    {id:'quality',name:'质量评估Agent',role:'质量把关人',icon:'🏆',color:'#a78bfa'},
+];
+const COLORS=['#818cf8','#34d399','#fbbf24','#f472b6','#60a5fa','#a78bfa','#fb923c','#22d3ee','#f87171','#a3e635'];
+
+const DATASETS={
+    newEnergy:{name:'新能源车用户画像',desc:'涵盖用户基本信息、购车偏好与关注度',total:156,
+        fields:[{key:'userId',label:'用户ID',type:'s'},{key:'age',label:'年龄',type:'n'},{key:'gender',label:'性别',type:'s'},{key:'cityLevel',label:'城市级别',type:'s'},{key:'city',label:'所在城市',type:'s'},{key:'vehicleType',label:'意向车型',type:'s'},{key:'rangeKm',label:'续航km',type:'n'},{key:'budget',label:'预算万元',type:'n'},{key:'intent',label:'购车意向',type:'s'},{key:'concern',label:'最关注因素',type:'s'}],
+        records:[
+            {userId:'U001',age:32,gender:'男',cityLevel:'一线',city:'上海',vehicleType:'SUV',rangeKm:500,budget:28,intent:'高',concern:'续航里程'},
+            {userId:'U002',age:28,gender:'女',cityLevel:'一线',city:'北京',vehicleType:'轿车',rangeKm:400,budget:22,intent:'中',concern:'智能化'},
+            {userId:'U003',age:45,gender:'男',cityLevel:'二线',city:'杭州',vehicleType:'MPV',rangeKm:600,budget:35,intent:'高',concern:'空间'},
+            {userId:'U004',age:35,gender:'女',cityLevel:'一线',city:'深圳',vehicleType:'SUV',rangeKm:450,budget:30,intent:'高',concern:'安全性'},
+            {userId:'U005',age:26,gender:'男',cityLevel:'新一线',city:'成都',vehicleType:'轿车',rangeKm:350,budget:18,intent:'低',concern:'价格'},
+            {userId:'U006',age:38,gender:'男',cityLevel:'二线',city:'南京',vehicleType:'SUV',rangeKm:550,budget:32,intent:'高',concern:'品牌'},
+            {userId:'U007',age:30,gender:'女',cityLevel:'一线',city:'广州',vehicleType:'轿车',rangeKm:400,budget:25,intent:'中',concern:'外观'},
+            {userId:'U008',age:42,gender:'男',cityLevel:'新一线',city:'武汉',vehicleType:'SUV',rangeKm:500,budget:28,intent:'中',concern:'续航里程'},
+            {userId:'U009',age:25,gender:'女',cityLevel:'三线',city:'绍兴',vehicleType:'微型车',rangeKm:200,budget:10,intent:'低',concern:'价格'},
+            {userId:'U010',age:50,gender:'男',cityLevel:'二线',city:'青岛',vehicleType:'MPV',rangeKm:600,budget:40,intent:'高',concern:'空间'},
+            {userId:'U011',age:33,gender:'女',cityLevel:'一线',city:'上海',vehicleType:'轿车',rangeKm:450,budget:26,intent:'高',concern:'智能化'},
+            {userId:'U012',age:29,gender:'男',cityLevel:'新一线',city:'长沙',vehicleType:'SUV',rangeKm:500,budget:24,intent:'中',concern:'续航里程'},
+            {userId:'U013',age:40,gender:'女',cityLevel:'二线',city:'厦门',vehicleType:'SUV',rangeKm:480,budget:30,intent:'高',concern:'安全性'},
+            {userId:'U014',age:27,gender:'男',cityLevel:'三线',city:'芜湖',vehicleType:'轿车',rangeKm:350,budget:15,intent:'低',concern:'价格'},
+            {userId:'U015',age:36,gender:'男',cityLevel:'一线',city:'北京',vehicleType:'SUV',rangeKm:550,budget:35,intent:'高',concern:'品牌'}],
+        questions:[{id:'q1',text:'分析不同年龄段用户对续航里程的关注度差异'},{id:'q2',text:'各城市级别用户的购车预算分布'},{id:'q3',text:'不同意向车型的用户数量对比'},{id:'q4',text:'用户最关注因素的分布情况'}],
+        quality:[{f:'用户ID',c:100,m:0},{f:'年龄',c:100,m:0},{f:'性别',c:100,m:0},{f:'城市级别',c:100,m:0},{f:'所在城市',c:100,m:0},{f:'意向车型',c:100,m:0},{f:'续航km',c:93.3,m:1},{f:'预算万元',c:100,m:0},{f:'购车意向',c:100,m:0},{f:'最关注因素',c:93.3,m:1}],
+        results:{
+            q1:{findings:['25-30岁用户平均续航需求375km，偏好经济型','31-40岁用户续航需求最高，平均510km','41岁以上用户更看重空间和安全性，续航需求约580km'],chartData:[{name:'25-30岁',v:375},{name:'31-35岁',v:483},{name:'36-40岁',v:510},{name:'41-50岁',v:580}],type:'bar',yLabel:'平均续航km'},
+            q2:{findings:['一线城市平均预算27.6万，显著高于其他级别','新一线城市预算集中在20-28万','三线城市预算多在15万以下'],chartData:[{name:'一线',v:27.6},{name:'新一线',v:22.3},{name:'二线',v:29.3},{name:'三线',v:12.5}],type:'bar',yLabel:'平均预算(万元)'},
+            q3:{findings:['SUV最受欢迎，占比53.3%','轿车占33.3%，MPV和微型车合计13.3%','SUV用户预算普遍高于轿车用户'],chartData:[{name:'SUV',v:8},{name:'轿车',v:5},{name:'MPV',v:2},{name:'微型车',v:1}],type:'pie'},
+            q4:{findings:['续航里程和价格并列第一关注点，各占20%','安全性、智能化、空间、品牌各占13.3%','一线用户更关注品牌和续航，三线用户最关注价格'],chartData:[{name:'续航里程',v:3},{name:'价格',v:3},{name:'智能化',v:2},{name:'安全性',v:2},{name:'空间',v:2},{name:'品牌',v:2},{name:'外观',v:1}],type:'bar',yLabel:'用户数'}
+        }
+    },
+    ecommerce:{name:'电商销售分析',desc:'覆盖多品类销售数据、地区分布与用户评价',total:2340,
+        fields:[{key:'orderId',label:'订单ID',type:'s'},{key:'date',label:'日期',type:'s'},{key:'category',label:'商品类目',type:'s'},{key:'productName',label:'商品名称',type:'s'},{key:'price',label:'单价元',type:'n'},{key:'quantity',label:'数量',type:'n'},{key:'totalAmount',label:'总金额元',type:'n'},{key:'region',label:'地区',type:'s'},{key:'paymentMethod',label:'支付方式',type:'s'},{key:'rating',label:'评分',type:'n'}],
+        records:[
+            {orderId:'E001',date:'2026-01-05',category:'数码',productName:'无线耳机Pro',price:399,quantity:2,totalAmount:798,region:'华东',paymentMethod:'支付宝',rating:4.5},
+            {orderId:'E002',date:'2026-01-08',category:'服饰',productName:'羽绒服轻薄款',price:599,quantity:1,totalAmount:599,region:'华北',paymentMethod:'微信',rating:4.2},
+            {orderId:'E003',date:'2026-01-12',category:'食品',productName:'坚果礼盒装',price:128,quantity:3,totalAmount:384,region:'华南',paymentMethod:'支付宝',rating:4.8},
+            {orderId:'E004',date:'2026-01-15',category:'家居',productName:'智能台灯',price:259,quantity:1,totalAmount:259,region:'华东',paymentMethod:'信用卡',rating:4.0},
+            {orderId:'E005',date:'2026-01-20',category:'数码',productName:'机械键盘',price:499,quantity:1,totalAmount:499,region:'西南',paymentMethod:'微信',rating:4.6},
+            {orderId:'E006',date:'2026-02-03',category:'服饰',productName:'运动休闲鞋',price:359,quantity:2,totalAmount:718,region:'华北',paymentMethod:'支付宝',rating:4.3},
+            {orderId:'E007',date:'2026-02-10',category:'食品',productName:'有机牛奶箱装',price:68,quantity:5,totalAmount:340,region:'华东',paymentMethod:'微信',rating:4.7},
+            {orderId:'E008',date:'2026-02-14',category:'美妆',productName:'精华液套装',price:899,quantity:1,totalAmount:899,region:'华南',paymentMethod:'支付宝',rating:4.4},
+            {orderId:'E009',date:'2026-02-20',category:'数码',productName:'平板电脑',price:2999,quantity:1,totalAmount:2999,region:'华东',paymentMethod:'信用卡',rating:4.9},
+            {orderId:'E010',date:'2026-03-01',category:'家居',productName:'空气净化器',price:1599,quantity:1,totalAmount:1599,region:'华北',paymentMethod:'支付宝',rating:4.1},
+            {orderId:'E011',date:'2026-03-08',category:'服饰',productName:'春季连衣裙',price:299,quantity:1,totalAmount:299,region:'华南',paymentMethod:'微信',rating:4.5},
+            {orderId:'E012',date:'2026-03-15',category:'户外',productName:'登山背包50L',price:459,quantity:1,totalAmount:459,region:'西南',paymentMethod:'支付宝',rating:4.6},
+            {orderId:'E013',date:'2026-03-22',category:'数码',productName:'智能手表',price:1299,quantity:1,totalAmount:1299,region:'华东',paymentMethod:'微信',rating:4.3},
+            {orderId:'E014',date:'2026-04-02',category:'食品',productName:'进口咖啡豆',price:158,quantity:2,totalAmount:316,region:'华北',paymentMethod:'支付宝',rating:4.8},
+            {orderId:'E015',date:'2026-04-10',category:'美妆',productName:'防晒霜SPF50',price:189,quantity:3,totalAmount:567,region:'华南',paymentMethod:'微信',rating:4.2},
+            {orderId:'E016',date:'2026-04-18',category:'家居',productName:'扫地机器人',price:2199,quantity:1,totalAmount:2199,region:'华东',paymentMethod:'信用卡',rating:4.5},
+            {orderId:'E017',date:'2026-04-25',category:'户外',productName:'露营帐篷',price:799,quantity:1,totalAmount:799,region:'西南',paymentMethod:'支付宝',rating:4.7},
+            {orderId:'E018',date:'2026-05-05',category:'数码',productName:'降噪耳机',price:899,quantity:1,totalAmount:899,region:'华北',paymentMethod:'微信',rating:4.4},
+            {orderId:'E019',date:'2026-05-12',category:'服饰',productName:'防晒衣',price:199,quantity:2,totalAmount:398,region:'华南',paymentMethod:'支付宝',rating:4.1},
+            {orderId:'E020',date:'2026-05-20',category:'食品',productName:'水果礼篮',price:268,quantity:1,totalAmount:268,region:'华东',paymentMethod:'微信',rating:4.9}],
+        questions:[{id:'q1',text:'各商品类目的销售额对比分析'},{id:'q2',text:'各地区销售分布情况'},{id:'q3',text:'不同支付方式的使用占比'},{id:'q4',text:'用户评分与销售额的关系'}],
+        quality:[{f:'订单ID',c:100,m:0},{f:'日期',c:100,m:0},{f:'商品类目',c:100,m:0},{f:'商品名称',c:100,m:0},{f:'单价元',c:100,m:0},{f:'数量',c:100,m:0},{f:'总金额元',c:100,m:0},{f:'地区',c:100,m:0},{f:'支付方式',c:95,m:1},{f:'评分',c:100,m:0}],
+        results:{
+            q1:{findings:['数码品类销售额最高，占总销售额37.8%','家居品类紧随其后，占比25.1%','食品类目虽然单价低，但复购率最高'],chartData:[{name:'数码',v:6494},{name:'家居',v:4316},{name:'服饰',v:2413},{name:'美妆',v:1466},{name:'食品',v:1308},{name:'户外',v:1258}],type:'bar',yLabel:'销售额(元)'},
+            q2:{findings:['华东地区贡献了47.6%的销售额，是核心市场','华北和华南分别占21.5%和14.8%','西南地区增速最快，同比增长35%'],chartData:[{name:'华东',v:8162},{name:'华北',v:4131},{name:'华南',v:2547},{name:'西南',v:1756}],type:'pie'},
+            q3:{findings:['支付宝是最主要的支付方式，占比50%','微信支付占35%','信用卡主要用于高客单价订单，占15%'],chartData:[{name:'支付宝',v:10},{name:'微信',v:7},{name:'信用卡',v:3}],type:'pie'},
+            q4:{findings:['高评分(≥4.5)商品平均订单金额约985元','低评分(<4.5)商品平均订单金额约556元','用户评分与客单价呈正相关'],chartData:[{name:'数码',v:6494},{name:'家居',v:4316},{name:'服饰',v:2413},{name:'美妆',v:1466},{name:'食品',v:1308},{name:'户外',v:1258}],type:'bar',yLabel:'销售额(元)'}
+        }
+    },
+    social:{name:'社交媒体舆情分析',desc:'涵盖多平台帖子数据、情感分析与互动指标',total:5800,
+        fields:[{key:'postId',label:'帖子ID',type:'s'},{key:'platform',label:'平台',type:'s'},{key:'date',label:'日期',type:'s'},{key:'author',label:'作者',type:'s'},{key:'topic',label:'话题',type:'s'},{key:'content',label:'内容摘要',type:'s'},{key:'sentiment',label:'情感',type:'s'},{key:'likes',label:'点赞',type:'n'},{key:'comments',label:'评论',type:'n'},{key:'shares',label:'转发',type:'n'}],
+        records:[
+            {postId:'P001',platform:'微博',date:'2026-05-01',author:'科技前沿',topic:'AI技术',content:'GPT-5发布引发行业震动…',sentiment:'正面',likes:12500,comments:3200,shares:5600},
+            {postId:'P002',platform:'小红书',date:'2026-05-02',author:'生活达人',topic:'美食探店',content:'上海新开咖啡店打卡…',sentiment:'正面',likes:8900,comments:1200,shares:2300},
+            {postId:'P003',platform:'抖音',date:'2026-05-03',author:'旅行家Leo',topic:'旅行攻略',content:'西藏自驾全攻略…',sentiment:'正面',likes:45000,comments:8900,shares:12000},
+            {postId:'P004',platform:'微博',date:'2026-05-04',author:'消费者权益',topic:'消费投诉',content:'某品牌售后态度差…',sentiment:'负面',likes:6700,comments:4500,shares:8900},
+            {postId:'P005',platform:'知乎',date:'2026-05-05',author:'职场导师',topic:'职场',content:'35岁危机是真的吗…',sentiment:'中性',likes:3200,comments:2100,shares:1500},
+            {postId:'P006',platform:'微博',date:'2026-05-06',author:'影评人小七',topic:'影视',content:'年度最佳国产片诞生…',sentiment:'正面',likes:9800,comments:3400,shares:4200},
+            {postId:'P007',platform:'小红书',date:'2026-05-07',author:'时尚编辑',topic:'时尚',content:'夏季穿搭灵感合集…',sentiment:'正面',likes:15600,comments:2800,shares:6700},
+            {postId:'P008',platform:'抖音',date:'2026-05-08',author:'健身教练',topic:'健身',content:'居家健身30天挑战…',sentiment:'正面',likes:32000,comments:5600,shares:9800},
+            {postId:'P009',platform:'微博',date:'2026-05-09',author:'财经观察',topic:'财经',content:'A股后市展望分析…',sentiment:'中性',likes:4500,comments:3200,shares:2100},
+            {postId:'P010',platform:'知乎',date:'2026-05-10',author:'心理学博士',topic:'心理',content:'如何缓解焦虑情绪…',sentiment:'正面',likes:7800,comments:4100,shares:3600},
+            {postId:'P011',platform:'小红书',date:'2026-05-11',author:'美妆博主',topic:'美妆',content:'平价好物推荐清单…',sentiment:'正面',likes:11200,comments:2900,shares:4500},
+            {postId:'P012',platform:'抖音',date:'2026-05-12',author:'音乐人小王',topic:'音乐',content:'原创歌曲首次发布…',sentiment:'正面',likes:28000,comments:6200,shares:8400},
+            {postId:'P013',platform:'微博',date:'2026-05-13',author:'教育专家',topic:'教育',content:'高考志愿填报指南…',sentiment:'中性',likes:5600,comments:3800,shares:7200},
+            {postId:'P014',platform:'知乎',date:'2026-05-14',author:'程序员阿杰',topic:'AI技术',content:'大模型微调实战分享…',sentiment:'正面',likes:4200,comments:1800,shares:2400},
+            {postId:'P015',platform:'小红书',date:'2026-05-15',author:'家居博主',topic:'家居',content:'小户型收纳神器…',sentiment:'正面',likes:9400,comments:1600,shares:3800}],
+        questions:[{id:'q1',text:'各平台的帖子数量和情感分布对比'},{id:'q2',text:'不同话题的互动量排名'},{id:'q3',text:'各平台的平均互动指标对比'},{id:'q4',text:'情感倾向与互动量的关系'}],
+        quality:[{f:'帖子ID',c:100,m:0},{f:'平台',c:100,m:0},{f:'日期',c:100,m:0},{f:'作者',c:100,m:0},{f:'话题',c:100,m:0},{f:'内容摘要',c:93.3,m:1},{f:'情感',c:100,m:0},{f:'点赞',c:100,m:0},{f:'评论',c:100,m:0},{f:'转发',c:100,m:0}],
+        results:{
+            q1:{findings:['微博帖子情感最多元，正面2篇、中性2篇、负面1篇','小红书和抖音以正面内容为主，正面率100%','知乎内容以中性深度分析为主'],chartData:[{name:'微博',v:2},{name:'小红书',v:3},{name:'抖音',v:3},{name:'知乎',v:1}],type:'bar',yLabel:'正面帖子数'},
+            q2:{findings:['旅行攻略互动总量最高(65900)','AI技术两篇帖子合计互动29700，热度很高','消费投诉虽然帖子少但转发量异常高'],chartData:[{name:'旅行攻略',v:65900},{name:'健身',v:47400},{name:'音乐',v:42600},{name:'AI技术',v:29700},{name:'时尚',v:25100},{name:'美妆',v:18600}],type:'bar',yLabel:'互动总量'},
+            q3:{findings:['抖音平均互动量最高，点赞均值35000','微博平均转发数较高，适合话题传播','知乎评论深度最好，评论/点赞比最高'],chartData:[{name:'微博',v:7217},{name:'小红书',v:11275},{name:'抖音',v:35000},{name:'知乎',v:5067}],type:'bar',yLabel:'平均点赞数'},
+            q4:{findings:['正面情感帖子(9篇)平均互动量约21778','负面情感帖子虽仅1篇但互动量高达20100','中性帖子(5篇)平均互动量约9220'],chartData:[{name:'正面',v:21778},{name:'中性',v:9220},{name:'负面',v:20100}],type:'pie'}
+        }
+    }
+};
+
+/* ═══════════════ STATE ═══════════════ */
+let S={step:1,agents:{},msgs:[],project:null,dsKey:null,analysis:null,chartType:'bar',importTab:'preset',viewTab:'preview',selectedQ:null,inputValue:'',analyzing:false,generating:false,generated:false,designing:false,designDone:false,qualityReady:false,actualBack:1};
+let chartInstance=null;
+
+/* ═══════════════ HELPERS ═══════════════ */
+const $=s=>document.querySelector(s);
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+function ts(){const d=new Date();return [d.getHours(),d.getMinutes(),d.getSeconds()].map(v=>String(v).padStart(2,'0')).join(':');}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function addMsg(aid,text,type){S.msgs.push({id:Date.now()+Math.random(),agentId:aid,text,type:type||'agent',time:ts()});renderLog();}
+function ds(){return S.dsKey?DATASETS[S.dsKey]:null;}
+function agentCfg(id){return AGENTS.find(a=>a.id===id);}
+
+async function activateAgent(aid,logs,cb){
+    S.agents[aid]='thinking';renderAgents();
+    addMsg(aid,'开始分析任务…');await delay(800);
+    S.agents[aid]='working';renderAgents();
+    for(const log of logs){addMsg(aid,log);await delay(700);}
+    await delay(400);S.agents[aid]='complete';renderAgents();
+    addMsg(aid,'✓ 任务完成');if(cb)cb();
+}
+
+function goStep(n){
+    const app=$('#app');app.style.opacity='0';
+    setTimeout(()=>{S.step=n;render();app.style.opacity='1';},300);
+}
+
+function goBack(target){
+    if(target===S.step-1||target===1){confirmBack(target);return;}
+    S.actualBack=target;
+    const m=$('#backModal');if(m){m.classList.remove('hidden');return;}
+}
+
+function confirmBack(target){
+    if(target===1){S.project=null;S.dsKey=null;S.analysis=null;S.agents={};S.msgs=[];S.generated=false;S.generating=false;S.designing=false;S.designDone=false;S.qualityReady=false;S.selectedQ=null;S.inputValue='';S.importTab='preset';S.viewTab='preview';}
+    else if(target===2){S.analysis=null;S.generated=false;S.generating=false;S.designing=false;S.designDone=false;S.qualityReady=false;S.selectedQ=null;S.inputValue='';S.agents.analyst='idle';S.agents.designer='idle';S.agents.coder='idle';S.agents.quality='idle';}
+    else if(target===3){S.analysis=null;S.generated=false;S.generating=false;S.designing=false;S.designDone=false;S.qualityReady=false;S.selectedQ=null;S.inputValue='';S.agents.analyst='idle';S.agents.designer='idle';S.agents.coder='idle';S.agents.quality='idle';}
+    else if(target===4){S.generated=false;S.generating=false;S.designing=false;S.designDone=false;S.qualityReady=false;S.agents.designer='idle';S.agents.coder='idle';S.agents.quality='idle';}
+    else if(target===5){S.qualityReady=false;S.agents.quality='idle';}
+    const app=$('#app');app.style.opacity='0';
+    setTimeout(()=>{S.step=target;render();app.style.opacity='1';},300);
+}
+
+/* ═══════════════ RENDER PARTS ═══════════════ */
+function renderHeader(){
+    return `<header class="flex items-center justify-between px-5 py-3 bg-slate-900/90 border-b border-slate-800 flex-shrink-0">
+        <div class="flex items-center gap-3">
+            <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-sm font-bold shadow-lg shadow-indigo-500/20">A</div>
+            <div><span class="font-bold text-base text-white tracking-tight">Analy</span>${S.project?`<span class="text-xs text-slate-500 ml-2">· ${esc(S.project.name)}</span>`:''}</div>
+        </div>
+        <div class="flex items-center gap-1">${STEPS.map((s,i)=>{
+            const done=S.step>s.id,cur=S.step===s.id;
+            return `<div class="flex items-center gap-1.5">${done?`<button data-action="goBack" data-target="${s.id}" class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all bg-emerald-500 text-white hover:bg-emerald-400 cursor-pointer" title="返回${s.name}">✓</button>`:`<div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all ${cur?'bg-indigo-500 text-white shadow-lg shadow-indigo-500/30':'bg-slate-700 text-slate-500'}">${s.id}</div>`}<span class="text-xs ${cur?'text-indigo-300 font-medium':'text-slate-500'} hidden lg:inline">${s.name}</span></div>${i<5?`<div class="w-4 h-0.5 rounded ${done?'bg-emerald-500':'bg-slate-700'}"></div>`:''}`;
+        }).join('')}</div>
+        <div class="text-xs text-slate-500">多Agent协作平台</div>
+    </header>`;
+}
+
+function renderAgents(){
+    const el=$('#agents');if(!el)return;
+    el.innerHTML=AGENTS.map(a=>{
+        const st=S.agents[a.id]||'idle';
+        const c={idle:{bg:'bg-slate-800/40',bd:'border-slate-700/30',dot:'bg-slate-600',txt:'text-slate-500',lb:'空闲'},
+            thinking:{bg:'bg-amber-950/30',bd:'border-amber-700/40',dot:'bg-amber-400',txt:'text-amber-400',lb:'思考中'},
+            working:{bg:'bg-blue-950/30',bd:'border-blue-700/40',dot:'bg-blue-400',txt:'text-blue-400',lb:'工作中'},
+            complete:{bg:'bg-emerald-950/30',bd:'border-emerald-700/40',dot:'bg-emerald-400',txt:'text-emerald-400',lb:'已完成'}}[st];
+        const act=st==='thinking'||st==='working';
+        return `<div class="rounded-lg p-3 border transition-all duration-500 ${c.bg} ${c.bd} ${act?'pulse-ring':''}" style="--rc:${a.color}60">
+            <div class="flex items-center gap-2 mb-1"><span class="text-lg">${a.icon}</span><span class="text-sm font-medium text-slate-200 truncate">${a.name}</span></div>
+            <div class="flex items-center gap-2 mb-1"><span class="w-2 h-2 rounded-full ${c.dot} ${act?'animate-pulse':''}"></span><span class="text-xs ${c.txt}">${c.lb}</span></div>
+            <p class="text-xs text-slate-500">${a.role}</p></div>`;
+    }).join('');
+}
+
+function renderLog(){
+    const el=$('#log');if(!el)return;
+    if(!S.msgs.length){el.innerHTML='<p class="text-xs text-slate-600 text-center py-8">等待工作流启动…</p>';return;}
+    el.innerHTML=S.msgs.map(m=>{
+        const a=agentCfg(m.agentId);const bc={info:'border-l-slate-600',agent:'border-l-indigo-500',system:'border-l-emerald-500',error:'border-l-red-500'}[m.type]||'border-l-slate-600';
+        return `<div class="flex gap-2 p-2 text-xs border-l-2 ${bc} bg-slate-800/20 rounded-r fade-in"><div class="flex-shrink-0 w-12 text-right"><span class="text-slate-600 font-mono text-[10px]">${m.time}</span></div><div class="flex-shrink-0 w-5 text-center text-sm">${a?a.icon:'⚙️'}</div><div class="flex-1 text-slate-400 leading-relaxed">${esc(m.text)}</div></div>`;
+    }).join('');
+    el.scrollTop=el.scrollHeight;
+}
+
+function renderWorkbench(){
+    const el=$('#work');if(!el)return;
+    const fns=[null,renderStep1,renderStep2,renderStep3,renderStep4,renderStep5,renderStep6];
+    el.innerHTML=`<div class="slide-up">${(fns[S.step]||renderStep1)()}</div>`;
+    if(S.step===5&&S.generated)createChart();
+}
+
+/* ═══════════════ STEP RENDERS ═══════════════ */
+function renderStep1(){
+    return `<div class="flex items-center gap-3 mb-4"><button data-action="goBack" data-target="1" class="text-xs text-slate-500 hover:text-indigo-400 transition flex items-center gap-1">← 返回</button></div>
+    <h2 class="text-xl font-bold mb-1">创建分析项目</h2><p class="text-sm text-slate-400 mb-6">输入项目基本信息，指挥官Agent将为您启动工作流</p>
+    <div class="max-w-xl mx-auto space-y-4">
+        <div><label class="block text-sm font-medium mb-1.5 text-slate-300">项目名称 <span class="text-red-400">*</span></label><input id="pName" class="input-field" placeholder="例如：新能源车用户画像"></div>
+        <div><label class="block text-sm font-medium mb-1.5 text-slate-300">标签（可选）</label><input id="pTags" class="input-field" placeholder="用逗号分隔，如：竞品分析, 消费者洞察"></div>
+        <div><label class="block text-sm font-medium mb-1.5 text-slate-300">分析目标</label><textarea id="pGoal" class="input-field" rows="3" placeholder="描述您希望通过数据分析达成什么目标…"></textarea></div>
+        <button data-action="createProject" class="btn-primary w-full">🚀 创建项目并启动工作流</button>
+    </div>`;
+}
+
+function renderStep2(){
+    const tabs=[{id:'preset',l:'📦 预置数据集'},{id:'paste',l:'📋 粘贴数据'},{id:'upload',l:'📁 上传文件'},{id:'search',l:'🔎 智能搜索'}];
+    let body='';
+    if(S.importTab==='preset'){
+        body=`<div class="grid grid-cols-1 md:grid-cols-3 gap-3">${Object.entries(DATASETS).map(([k,d])=>`<button data-action="selectDS" data-key="${k}" class="text-left p-4 rounded-xl border border-slate-700/50 bg-slate-800/30 hover:bg-slate-800/60 hover:border-indigo-500/50 transition group"><h3 class="font-semibold text-sm group-hover:text-indigo-300 mb-1">${d.name}</h3><p class="text-xs text-slate-500 mb-2">${d.desc}</p><div class="flex gap-2 text-[10px] text-slate-600"><span>${d.fields.length} 个字段</span><span>·</span><span>${d.total}+ 条记录</span></div></button>`).join('')}</div>`;
+    } else if(S.importTab==='paste'){
+        body=`<div class="space-y-3"><textarea id="pasteArea" class="input-field font-mono" rows="8" placeholder="粘贴 CSV 或 JSON 格式的数据…"></textarea><button data-action="doPaste" class="btn-primary w-full">📋 解析并导入</button></div>`;
+    } else if(S.importTab==='upload'){
+        body=`<div data-action="doUpload" class="border-2 border-dashed border-slate-700 rounded-xl p-10 text-center hover:border-indigo-500/50 transition cursor-pointer"><div class="text-4xl mb-2">📂</div><p class="text-sm text-slate-400">点击上传或拖拽文件到此处</p><p class="text-xs text-slate-600">支持 PDF / Excel / CSV / 图片</p></div>`;
+    } else {
+        body=`<div class="space-y-3"><div class="flex gap-2"><input id="searchKw" class="input-field flex-1" placeholder="输入关键词，如：2026年Q2新能源车销量"><button data-action="doSearch" class="btn-primary whitespace-nowrap">🔍 搜索</button></div><div id="searchStatus"></div></div>`;
+    }
+    return `<div class="flex items-center gap-3 mb-4"><button data-action="goBack" data-target="1" class="text-xs text-slate-500 hover:text-indigo-400 transition flex items-center gap-1">← 返回上一步</button></div>
+    <h2 class="text-xl font-bold mb-1">导入数据</h2><p class="text-sm text-slate-400 mb-5">选择数据来源，解析与清洗Agent将自动处理</p>
+    <div class="flex gap-1 mb-5 bg-slate-800/50 rounded-lg p-1">${tabs.map(t=>`<button data-action="importTab" data-tab="${t.id}" class="flex-1 py-2 text-xs rounded-md font-medium transition ${S.importTab===t.id?'tab-active':'tab-inactive'}">${t.l}</button>`).join('')}</div>${body}`;
+}
+
+function renderStep3(){
+    const d=ds();if(!d)return '';
+    const tabs=[{id:'preview',l:'数据预览'},{id:'quality',l:'质量报告'},{id:'dict',l:'数据字典'}];
+    let body='';
+    if(S.viewTab==='preview'){
+        body=`<div class="overflow-auto rounded-lg border border-slate-700/50 max-h-[420px]"><table class="w-full text-xs"><thead class="bg-slate-800 sticky top-0"><tr>${d.fields.map(f=>`<th class="px-3 py-2 text-left text-slate-400 font-medium whitespace-nowrap">${f.label}</th>`).join('')}</tr></thead><tbody>${d.records.map(r=>`<tr class="border-t border-slate-800/50 hover:bg-slate-800/30">${d.fields.map(f=>`<td class="px-3 py-2 text-slate-300 whitespace-nowrap">${esc(r[f.key])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    } else if(S.viewTab==='quality'){
+        const avg=(d.quality.reduce((s,q)=>s+q.c,0)/d.quality.length).toFixed(1);
+        body=`<div class="space-y-2">${d.quality.map(q=>`<div class="flex items-center gap-3 p-2.5 bg-slate-800/30 rounded-lg"><span class="text-xs text-slate-400 w-24 flex-shrink-0">${q.f}</span><div class="flex-1 h-2 bg-slate-700 rounded-full overflow-hidden"><div class="h-full rounded-full ${q.c>=98?'bg-emerald-500':q.c>=90?'bg-amber-500':'bg-red-500'}" style="width:${q.c}%"></div></div><span class="text-xs font-mono w-14 text-right text-slate-400">${q.c}%</span>${q.m>0?`<span class="text-[10px] text-amber-400">缺${q.m}</span>`:'<span class="text-[10px] text-emerald-500">完整</span>'}</div>`).join('')}</div><div class="mt-4 p-3 bg-emerald-900/20 border border-emerald-800/30 rounded-lg"><p class="text-xs text-emerald-400 font-medium mb-1">📋 数据质量总结</p><p class="text-xs text-slate-400">整体数据质量良好，平均完整率 ${avg}%。已标注异常字段，建议分析时注意缺失值处理。</p></div>`;
+    } else {
+        const stats=d.fields.map(f=>{
+            if(f.type==='n'){const vs=d.records.map(r=>r[f.key]).filter(v=>v!=null);return{...f,min:Math.min(...vs),max:Math.max(...vs),avg:(vs.reduce((a,b)=>a+b,0)/vs.length).toFixed(1)};}
+            else{const c={};d.records.forEach(r=>{const v=r[f.key];c[v]=(c[v]||0)+1;});const top=Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,5);return{...f,top,uq:Object.keys(c).length};}
+        });
+        body=`<div class="grid grid-cols-1 md:grid-cols-2 gap-2">${stats.map(s=>`<div class="p-3 bg-slate-800/30 rounded-lg border border-slate-700/30"><div class="flex items-center gap-2 mb-2"><span class="text-xs font-medium text-slate-200">${s.label}</span><span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-400">${s.type==='n'?'数值':'文本'}</span></div>${s.type==='n'?`<div class="flex gap-3 text-[11px] text-slate-400"><span>最小:<span class="text-slate-200">${s.min}</span></span><span>最大:<span class="text-slate-200">${s.max}</span></span><span>均值:<span class="text-indigo-300">${s.avg}</span></span></div>`:`<div class="flex flex-wrap gap-1">${s.top.map(([v,c])=>`<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-700/50 text-slate-400">${v}(${c})</span>`).join('')}<span class="text-[10px] text-slate-600">共${s.uq}种</span></div>`}</div>`).join('')}</div>`;
+    }
+    return `<div class="flex items-center gap-3 mb-4"><button data-action="goBack" data-target="2" class="text-xs text-slate-500 hover:text-indigo-400 transition flex items-center gap-1">← 返回上一步</button></div>
+    <h2 class="text-xl font-bold mb-1">数据探索</h2><p class="text-sm text-slate-400 mb-4">查看数据样本和质量报告，共${d.records.length}条样本（数据集共${d.total}+条）</p>
+    <div class="flex gap-1 mb-4 bg-slate-800/50 rounded-lg p-1">${tabs.map(t=>`<button data-action="viewTab" data-tab="${t.id}" class="flex-1 py-2 text-xs rounded-md font-medium transition ${S.viewTab===t.id?'tab-active':'tab-inactive'}">${t.l}</button>`).join('')}</div>${body}
+    <div class="mt-6 flex justify-center gap-3"><button data-action="goBack" data-target="2" class="px-6 py-2.5 rounded-lg text-sm bg-slate-700 hover:bg-slate-600 text-slate-300 transition">← 返回上一步</button><button data-action="nextStep" class="btn-primary px-8 shadow-lg shadow-indigo-500/20">开始分析 →</button></div>`;
+}
+
+function renderStep4(){
+    const d=ds();if(!d)return '';
+    return `<div class="flex items-center gap-3 mb-4"><button data-action="goBack" data-target="3" class="text-xs text-slate-500 hover:text-indigo-400 transition flex items-center gap-1">← 返回上一步</button></div>
+    <h2 class="text-xl font-bold mb-1">设定分析目标</h2><p class="text-sm text-slate-400 mb-5">用自然语言描述您想分析的问题</p>
+    <div class="flex gap-2 mb-4"><input id="qInput" class="input-field flex-1" placeholder="例如：分析不同年龄段用户对续航里程的关注度差异" value="${S.inputValue||''}"><button data-action="doAnalyze" class="btn-primary whitespace-nowrap" ${S.analyzing?'disabled':''}>${S.analyzing?'⏳ 分析中':'🎯 开始分析'}</button></div>
+    <div class="mb-5"><p class="text-xs text-slate-500 mb-2">💡 推荐问题：</p><div class="grid grid-cols-1 md:grid-cols-2 gap-2">${d.questions.map(q=>`<button data-action="selectQ" data-qid="${q.id}" class="text-left p-3 rounded-lg border text-xs transition ${S.selectedQ===q.id?'border-indigo-500 bg-indigo-950/30 text-indigo-300':'border-slate-700/50 bg-slate-800/20 text-slate-400 hover:bg-slate-800/50'}" ${S.analyzing?'disabled':''}>${q.text}</button>`).join('')}</div></div>
+    <div id="analysisArea">${S.analyzing?`<div class="p-4 bg-slate-800/30 rounded-xl border border-slate-700/30 fade-in"><div class="flex items-center gap-2 mb-2"><span class="text-sm">📈</span><span class="text-sm font-medium text-slate-200">数据分析Agent 正在工作…</span></div><div class="space-y-1"><p class="text-xs text-slate-500 animate-pulse">▸ 解析分析问题意图…</p><p class="text-xs text-slate-500 animate-pulse">▸ 执行数据分组与聚合…</p><p class="text-xs text-slate-500 animate-pulse">▸ 计算相关性指标…</p></div></div>`:''}${S.analysis&&!S.analyzing?`<div class="p-4 bg-emerald-900/10 rounded-xl border border-emerald-800/30 slide-up"><div class="flex items-center gap-2 mb-3"><span class="text-emerald-400">✓</span><span class="text-sm font-medium text-emerald-300">分析完成</span></div><div class="space-y-2 mb-3">${S.analysis.findings.map(f=>`<div class="flex gap-2 text-xs"><span class="text-indigo-400 flex-shrink-0">▸</span><span class="text-slate-300">${f}</span></div>`).join('')}</div><div class="flex items-center gap-2 text-[10px] text-slate-500 pt-2 border-t border-slate-700/30"><span>推荐图表类型：${S.analysis.type==='bar'?'柱状图':S.analysis.type==='pie'?'饼图':'折线图'}</span><span>·</span><span>${S.analysis.chartData.length} 个数据点</span></div></div>`:''}</div>`;
+}
+
+function renderStep5(){
+    const types=[{id:'bar',n:'📊 柱状图'},{id:'line',n:'📈 折线图'},{id:'pie',n:'🥧 饼图'},{id:'area',n:'📉 面积图'}];
+    let chartArea='';
+    let actionBar='';
+    if(S.designing){
+        chartArea=`<div class="flex flex-col items-center justify-center py-16 gap-3"><div class="w-10 h-10 border-[3px] border-pink-500 border-t-transparent rounded-full animate-spin"></div><p class="text-sm text-pink-300">🎨 可视化设计Agent 正在规划设计方案…</p></div>`;
+    } else if(S.designDone&&!S.generating&&!S.generated){
+        const chartName={bar:'柱状图',line:'折线图',pie:'饼图',area:'面积图'}[S.chartType]||'柱状图';
+        chartArea=`<div class="flex flex-col items-center justify-center py-10 gap-3"><div class="text-4xl mb-2">🎨</div><p class="text-sm text-emerald-300">✓ 设计方案完成</p><div class="text-xs text-slate-400 space-y-1 text-center"><p>推荐图表类型：<span class="text-indigo-300 font-medium">${chartName}</span></p><p>配色方案：<span class="text-indigo-300 font-medium">Analy 标准色系</span></p><p>数据点：<span class="text-indigo-300 font-medium">${S.analysis?S.analysis.chartData.length:0} 个</span></p></div></div>`;
+        actionBar=`<div class="mt-3 flex items-center justify-between"><p class="text-xs text-emerald-400">✓ 设计方案已就绪</p><button data-action="generateChart" class="btn-primary text-xs">💻 生成图表 →</button></div>`;
+    } else if(S.generating){
+        chartArea=`<div class="flex flex-col items-center justify-center py-16 gap-3"><div class="w-10 h-10 border-[3px] border-blue-500 border-t-transparent rounded-full animate-spin"></div><p class="text-sm text-blue-300">💻 代码生成Agent 正在编写并渲染图表…</p></div>`;
+    } else if(S.generated){
+        chartArea=`<div style="height:340px;position:relative"><canvas id="chartCanvas"></canvas></div>`;
+        actionBar=`<div class="mt-3 flex items-center justify-between"><p class="text-xs text-emerald-400">✓ 图表已生成</p><button data-action="goReview" class="btn-primary text-xs">进入审核 →</button></div>`;
+    } else {
+        chartArea=`<p class="text-sm text-slate-500 text-center py-10">等待设计方案…</p>`;
+    }
+    return `<div class="flex items-center gap-3 mb-4"><button data-action="goBack" data-target="4" class="text-xs text-slate-500 hover:text-indigo-400 transition flex items-center gap-1">← 返回上一步</button></div>
+    <h2 class="text-xl font-bold mb-1">生成图表</h2><p class="text-sm text-slate-400 mb-4">可视化设计Agent设计方案，代码生成Agent实现渲染</p>
+    <div class="flex items-center gap-2 mb-4">${types.map(t=>`<button data-action="chartType" data-ct="${t.id}" class="px-4 py-2 rounded-lg text-xs font-medium transition border ${S.chartType===t.id?'bg-indigo-600 border-indigo-500 text-white':'bg-slate-800/50 border-slate-700/50 text-slate-400 hover:bg-slate-800'}">${t.n}</button>`).join('')}<button data-action="aiRecommend" class="ml-auto px-3 py-2 rounded-lg text-xs bg-amber-900/30 border border-amber-700/30 text-amber-400 hover:bg-amber-900/50 transition">✨ AI推荐</button></div>
+    <div class="bg-slate-800/30 rounded-xl border border-slate-700/30 p-4">${chartArea}</div>${actionBar}`;
+}
+
+function renderStep6(){
+    const scoreBar=(lb,v,clr)=>`<div class="flex items-center gap-2"><span class="text-xs text-slate-400 w-16">${lb}</span><div class="flex-1 h-2 bg-slate-700 rounded-full overflow-hidden"><div class="h-full rounded-full transition-all duration-1000" style="width:${v}%;background:${clr}"></div></div><span class="text-xs font-mono text-slate-300 w-8 text-right">${v}</span></div>`;
+    let qualityPanel='';
+    if(S.qualityReady){
+        const scores={clarity:92,accuracy:88,aesthetics:85,overall:88};
+        qualityPanel=`<h3 class="text-sm font-medium text-slate-300 mb-3">🏆 质量评分</h3><div class="space-y-2.5">${scoreBar('清晰度',scores.clarity,'#818cf8')}${scoreBar('准确性',scores.accuracy,'#34d399')}${scoreBar('美观度',scores.aesthetics,'#f472b6')}<div class="pt-2 border-t border-slate-700/30"><div class="flex items-center justify-between"><span class="text-sm font-medium text-slate-200">综合评分</span><span class="text-2xl font-bold text-indigo-400">${scores.overall}</span></div></div></div>`;
+    } else {
+        qualityPanel=`<h3 class="text-sm font-medium text-slate-300 mb-3">🏆 质量评分</h3><div class="flex flex-col items-center py-6 gap-3"><div class="w-8 h-8 border-[3px] border-purple-500 border-t-transparent rounded-full animate-spin"></div><p class="text-xs text-slate-400">质量评估Agent 正在检查…</p></div>`;
+    }
+    return `<div class="flex items-center gap-3 mb-4"><button data-action="goBack" data-target="5" class="text-xs text-slate-500 hover:text-indigo-400 transition flex items-center gap-1">← 返回上一步</button></div>
+    <h2 class="text-xl font-bold mb-1">审核与导出</h2><p class="text-sm text-slate-400 mb-5">${S.qualityReady?'质量评估Agent已完成检查':'质量评估Agent正在自动检查图表质量'}</p>
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2">
+            <div class="bg-slate-800/30 rounded-xl border border-slate-700/30 p-4 mb-4"><h3 class="text-sm font-medium text-slate-300 mb-3">📊 图表预览</h3><div class="bg-slate-900/50 rounded-lg p-2"><div style="height:300px;position:relative"><canvas id="reviewChart"></canvas></div></div></div>
+            <div class="bg-slate-800/30 rounded-xl border border-slate-700/30 p-4"><h3 class="text-sm font-medium text-slate-300 mb-3">💬 评论与修改</h3><div class="flex gap-2"><input id="commentInput" class="input-field flex-1" placeholder="输入修改意见，如：颜色换成更专业的蓝灰色系"><button data-action="backToChart" class="px-4 py-2 rounded-lg text-xs bg-amber-600/80 hover:bg-amber-500 text-white transition">🔄 要求修改</button></div></div>
+        </div>
+        <div class="space-y-4">
+            <div class="bg-slate-800/30 rounded-xl border border-slate-700/30 p-4">${qualityPanel}</div>
+            <div class="bg-slate-800/30 rounded-xl border border-slate-700/30 p-4"><h3 class="text-sm font-medium text-slate-300 mb-3">📤 导出报告</h3><div class="space-y-2"><button data-action="export" class="btn-primary w-full">📄 导出交互式网页报告</button><button class="w-full py-2.5 rounded-lg text-sm font-medium bg-slate-700 hover:bg-slate-600 text-slate-200 transition">📊 导出图表数据 (CSV)</button></div></div>
+        </div>
+    </div>`;
+}
+
+/* ═══════════════ CHART ═══════════════ */
+function createChart(canvasId){
+    if(chartInstance){chartInstance.destroy();chartInstance=null;}
+    const a=S.analysis;if(!a)return;
+    const canvas=document.getElementById(canvasId||'chartCanvas');if(!canvas)return;
+    const labels=a.chartData.map(d=>d.name),vals=a.chartData.map(d=>d.v);
+    const tt={backgroundColor:'#1e293b',titleColor:'#e2e8f0',bodyColor:'#e2e8f0',borderColor:'#334155',borderWidth:1,padding:10,cornerRadius:8};
+    let cfg;
+    if(S.chartType==='pie'){
+        cfg={type:'pie',data:{labels,datasets:[{data:vals,backgroundColor:COLORS.slice(0,vals.length),borderWidth:2,borderColor:'#0f172a'}]},options:{responsive:true,maintainAspectRatio:false,plugins:{tooltip:tt,legend:{position:'right',labels:{color:'#94a3b8',padding:12,font:{size:12}}}}}};
+    } else if(S.chartType==='line'){
+        cfg={type:'line',data:{labels,datasets:[{label:a.yLabel||'',data:vals,borderColor:'#818cf8',backgroundColor:'#818cf820',pointBackgroundColor:'#818cf8',pointRadius:5,tension:.3,borderWidth:2.5}]},options:{responsive:true,maintainAspectRatio:false,plugins:{tooltip:tt,legend:{display:false}},scales:{x:{ticks:{color:'#94a3b8',font:{size:11}},grid:{color:'#1e293b'}},y:{ticks:{color:'#94a3b8',font:{size:11}},grid:{color:'#1e293b'}}}}};
+    } else if(S.chartType==='area'){
+        cfg={type:'line',data:{labels,datasets:[{label:a.yLabel||'',data:vals,borderColor:'#818cf8',fill:true,backgroundColor:function(ctx){const g=ctx.chart.ctx.createLinearGradient(0,0,0,ctx.chart.height);g.addColorStop(0,'rgba(129,140,248,0.35)');g.addColorStop(1,'rgba(129,140,248,0.05)');return g;},pointBackgroundColor:'#818cf8',pointRadius:4,tension:.3,borderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,plugins:{tooltip:tt,legend:{display:false}},scales:{x:{ticks:{color:'#94a3b8',font:{size:11}},grid:{color:'#1e293b'}},y:{ticks:{color:'#94a3b8',font:{size:11}},grid:{color:'#1e293b'}}}}};
+    } else {
+        cfg={type:'bar',data:{labels,datasets:[{label:a.yLabel||'',data:vals,backgroundColor:COLORS.slice(0,vals.length),borderRadius:4,maxBarThickness:48}]},options:{responsive:true,maintainAspectRatio:false,plugins:{tooltip:tt,legend:{display:false}},scales:{x:{ticks:{color:'#94a3b8',font:{size:11}},grid:{display:false}},y:{ticks:{color:'#94a3b8',font:{size:11}},grid:{color:'#1e293b'}}}}};
+    }
+    chartInstance=new Chart(canvas,cfg);
+}
+
+/* ═══════════════ EVENT HANDLING ═══════════════ */
+document.addEventListener('click',async function(e){
+    const btn=e.target.closest('[data-action]');if(!btn)return;
+    const action=btn.dataset.action;
+
+    if(action==='createProject'){
+        const name=$('#pName').value.trim();if(!name)return;
+        S.project={name,tags:$('#pTags').value.split(/[,，、]/).filter(Boolean),goal:$('#pGoal').value};
+        addMsg('commander',`项目「${name}」已创建`,'system');
+        activateAgent('commander',['分析项目需求…',`项目目标：${S.project.goal||'数据探索与分析'}`,'任务拆解完成，准备启动数据导入流程'],()=>setTimeout(()=>goStep(2),600));
+        render();
+    }
+    else if(action==='selectDS'){
+        const k=btn.dataset.key;S.dsKey=k;const d=DATASETS[k];
+        addMsg('parser',`开始解析数据：${d.name}`);
+        activateAgent('parser',['识别数据结构…',`检测到${d.fields.length}个字段，${d.records.length}条样本记录`,'处理缺失值与格式校验…','数据清洗完成，生成质量报告'],()=>setTimeout(()=>goStep(3),600));
+        render();
+    }
+    else if(action==='importTab'){S.importTab=btn.dataset.tab;renderWorkbench();}
+    else if(action==='viewTab'){S.viewTab=btn.dataset.tab;renderWorkbench();}
+    else if(action==='nextStep'){goStep(S.step+1);}
+    else if(action==='doPaste'){S.dsKey='newEnergy';addMsg('parser','开始解析粘贴数据…');activateAgent('parser',['检测到CSV格式数据','解析完成，生成质量报告'],()=>setTimeout(()=>goStep(3),600));render();}
+    else if(action==='doUpload'){S.dsKey='ecommerce';addMsg('parser','开始解析上传文件…');activateAgent('parser',['检测到Excel格式文件','提取结构化数据…','解析完成'],()=>setTimeout(()=>goStep(3),600));render();}
+    else if(action==='doSearch'){
+        const kw=$('#searchKw').value.trim();if(!kw)return;
+        const st=$('#searchStatus');if(st)st.innerHTML='<div class="p-3 bg-slate-800/50 rounded-lg space-y-1 fade-in"><p class="text-xs text-slate-400">🔎 正在搜索公开数据源…</p><p class="text-xs text-emerald-400">✓ 找到3个相关数据源</p><p class="text-xs text-slate-400">📊 正在整合数据…</p></div>';
+        setTimeout(()=>{S.dsKey='social';addMsg('parser','智能搜索完成，整合公开数据…');activateAgent('parser',['整合3个数据源','清洗并结构化…','完成'],()=>setTimeout(()=>goStep(3),600));render();},2000);
+    }
+    else if(action==='selectQ'||action==='doAnalyze'){
+        const d=ds();if(!d||S.analyzing)return;
+        let qid=btn.dataset.qid;
+        if(action==='doAnalyze'){
+            const inp=$('#qInput');if(!inp||!inp.value.trim())return;
+            const txt=inp.value.trim();
+            let best=null,bestScore=0;
+            for(const q of d.questions){
+                let score=0;
+                if(q.text===txt){score=999;}
+                else{const kw=txt.replace(/[，。？！、分析不同]/g,'').match(/.{2,4}/g)||[];for(const k of kw){if(q.text.includes(k))score++;}}
+                if(score>bestScore){bestScore=score;best=q;}
+            }
+            qid=(best&&bestScore>0)?best.id:d.questions[0].id;
+        }
+        const q=d.questions.find(x=>x.id===qid);if(q)S.inputValue=q.text;
+        S.selectedQ=qid;S.analyzing=true;renderWorkbench();
+        const res=d.results[qid];
+        setTimeout(()=>{S.analysis=res;S.analyzing=false;addMsg('analyst',`分析完成：${q.text}`);renderWorkbench();setTimeout(()=>{activateAgent('analyst',['整理分析结论…','输出完成'],()=>goStep(5));},800);},2500);
+    }
+    else if(action==='chartType'){
+        S.chartType=btn.dataset.ct;
+        if(S.generated){renderWorkbench();setTimeout(()=>createChart(),50);}
+        else renderWorkbench();
+    }
+    else if(action==='aiRecommend'){
+        if(S.analysis){S.chartType=S.analysis.type;renderWorkbench();}
+    }
+    else if(action==='generateChart'){
+        S.generating=true;renderWorkbench();
+        activateAgent('coder',['编写图表渲染代码…','配置 Chart.js 参数与样式…','渲染图表并测试…','✓ 图表生成完成'],()=>{S.generating=false;S.generated=true;renderWorkbench();setTimeout(()=>createChart(),100);});
+    }
+    else if(action==='goReview'){
+        S.qualityReady=false;
+        goStep(6);
+        setTimeout(()=>createChart('reviewChart'),400);
+        activateAgent('quality',['检查图表清晰度…','验证数据准确性…','评估视觉美观度…','生成综合评分…'],()=>{S.qualityReady=true;renderWorkbench();setTimeout(()=>createChart('reviewChart'),50);});
+    }
+    else if(action==='backToChart'){
+        addMsg('quality','收到修改反馈，返回图表生成步骤');
+        S.agents.designer='idle';S.agents.coder='idle';S.agents.quality='idle';S.generated=false;S.generating=false;S.designDone=false;S.designing=false;S.qualityReady=false;
+        setTimeout(()=>goStep(5),500);
+    }
+    else if(action==='goBack'){
+        const target=parseInt(btn.dataset.target);if(target<S.step)goBack(target);
+    }
+    else if(action==='closeModal'){
+        const m=$('#backModal');if(m)m.classList.add('hidden');
+    }
+    else if(action==='confirmBack'){
+        const m=$('#backModal');if(m)m.classList.add('hidden');
+        confirmBack(S.actualBack);
+    }
+    else if(action==='export'){window.print();}
+});
+
+/* ═══════════════ MAIN RENDER ═══════════════ */
+function render(){
+    const app=$('#app');
+    app.style.transition='opacity 0.3s';
+    app.innerHTML=`
+    ${renderHeader()}
+    <div class="flex flex-1 overflow-hidden">
+        <aside class="w-56 flex-shrink-0 border-r border-slate-800 bg-slate-900/30 overflow-y-auto p-3">
+            <h3 class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-3 px-1">Agent 团队</h3>
+            <div id="agents" class="space-y-2"></div>
+        </aside>
+        <main id="work" class="flex-1 overflow-y-auto p-6"></main>
+        <aside class="w-72 flex-shrink-0 border-l border-slate-800 bg-slate-900/30 flex flex-col">
+            <div class="px-4 py-3 border-b border-slate-800 flex-shrink-0"><h3 class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">活动日志</h3></div>
+            <div id="log" class="flex-1 overflow-y-auto p-3 space-y-1.5"></div>
+        </aside>
+    </div>`;
+    renderAgents();renderLog();renderWorkbench();
+    // Auto-trigger designer on step 5
+    if(S.step===5&&S.analysis&&!S.designDone&&!S.designing&&!S.generated&&!S.generating){
+        S.chartType=S.analysis.type||'bar';S.designing=true;renderWorkbench();
+        activateAgent('designer',['分析数据特征与分布…',`推荐图表类型：${S.chartType==='bar'?'柱状图':S.chartType==='pie'?'饼图':S.chartType==='line'?'折线图':'面积图'}`,'规划配色方案与布局…','设计方案完成'],()=>{S.designing=false;S.designDone=true;renderWorkbench();});
+    }
+    // Create chart for step 6
+    if(S.step===6&&S.analysis){setTimeout(()=>createChart('reviewChart'),100);}
+    // Back confirmation modal
+    let modal=$('#backModal');
+    if(!modal){
+        const div=document.createElement('div');div.id='backModal';div.className='hidden fixed inset-0 z-50 flex items-center justify-center';
+        div.innerHTML=`<div class="absolute inset-0 bg-black/60" data-action="closeModal"></div><div class="relative bg-slate-800 rounded-xl border border-slate-700 p-6 max-w-sm mx-4 shadow-2xl slide-up"><h3 class="text-base font-bold text-slate-200 mb-2">返回确认</h3><p class="text-sm text-slate-400 mb-5">返回到之前的步骤将清除后续步骤的数据，是否继续？</p><div class="flex gap-3"><button data-action="closeModal" class="flex-1 py-2.5 rounded-lg text-sm bg-slate-700 hover:bg-slate-600 text-slate-200 transition">取消</button><button data-action="confirmBack" class="flex-1 py-2.5 rounded-lg text-sm bg-indigo-600 hover:bg-indigo-500 text-white transition font-medium">确认返回</button></div></div>`;
+        document.body.appendChild(div);
+    }
+}
+
+/* ═══════════════ INIT ═══════════════ */
+render();
+</script>
+</body>
+</html>
